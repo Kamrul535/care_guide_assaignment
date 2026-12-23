@@ -467,7 +467,7 @@ export function ObservabilityView({ obs, onRefresh, onOpenFile }: ObservabilityV
                       { name: 'loki', ver: '3.4.2', port: 'internal', ret: '168h (7d)' },
                       { name: 'alloy', ver: 'v1.7.1', port: 'internal', ret: 'WAL' },
                       { name: 'node-exporter', ver: 'v1.9.0', port: 'internal', ret: 'stateless' },
-                      { name: 'cadvisor', ver: 'v0.51.0', port: 'internal', ret: 'stateless' },
+                      { name: 'cadvisor', ver: 'v0.55.1', port: 'internal', ret: 'stateless' },
                     ].map((svc) => (
                       <tr key={svc.name}>
                         <td className="py-2 pr-3 text-slate-900 dark:text-slate-100">{svc.name}</td>

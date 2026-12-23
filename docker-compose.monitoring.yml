@@ -85,9 +85,9 @@ services:
     # Intentionally NO host ports
 
   cadvisor:
-    image: gcr.io/cadvisor/cadvisor:v0.51.0
+    image: ghcr.io/google/cadvisor:v0.55.1
     container_name: devops-cadvisor
-    # Required by cAdvisor to read kernel cgroup/device stats for per-container CPU & memory limits
+    # Required by cAdvisor to read kernel cgroup/device stats for per-container CPU & memory limits.
     # All host mounts are read-only (:ro); container has NO host port exposure.
     privileged: false
     cap_add:
@@ -99,6 +99,7 @@ services:
       - /var/run:/var/run:ro
       - /sys:/sys:ro
       - /var/lib/docker/:/var/lib/docker:ro
+      - /var/lib/containerd/:/var/lib/containerd:ro
       - /dev/disk/:/dev/disk:ro
     command:
       - "--housekeeping_interval=15s"

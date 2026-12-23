@@ -1,8 +1,33 @@
+# Node / frontend
 node_modules/
 build/
 dist/
 coverage/
-.DS_Store
-*.log
-.env*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.backend.hcl
+crash.log
+
+# Local logs, secrets & OS files
+.env
+.env.*
 !.env.example
+*.log
+health_log.txt*
+*.pem
+*.key
+.DS_Store
+Thumbs.db

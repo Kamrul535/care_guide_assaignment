@@ -175,12 +175,14 @@ const DELIVERABLE_TOP_LEVEL = new Set([
   'k8s',
   'observability',
   'scripts',
+  'docs',
   '.github',
   'Dockerfile',
   '.dockerignore',
   'docker-compose.yml',
   'docker-compose.monitoring.yml',
   '.env.example',
+  '.gitignore',
   'README.md',
 ]);
 
@@ -583,8 +585,16 @@ async function startServer(): Promise<void> {
     }
 
     try {
-      const content = fs.readFileSync(safePath, 'utf8');
       const stat = fs.statSync(safePath);
+      if (/\.(png|jpe?g|gif|webp|ico)$/i.test(safePath)) {
+        res.status(200).json({
+          path: requested,
+          size: stat.size,
+          content: `[Binary image file: ${requested} (${(stat.size / 1024).toFixed(1)} KB) — included in Download Repo zip.]`,
+        });
+        return;
+      }
+      const content = fs.readFileSync(safePath, 'utf8');
       res.status(200).json({
         path: requested,
         size: stat.size,

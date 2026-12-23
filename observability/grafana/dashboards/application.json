@@ -31,6 +31,8 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
+          "min": 0,
+          "softMax": 0.1,
           "thresholds": {
             "mode": "absolute",
             "steps": [

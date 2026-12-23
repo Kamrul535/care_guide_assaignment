@@ -248,6 +248,17 @@ chmod +x k8s/rollout-demo.sh
 | `HostDiskUsageHigh` | Real FS usage `> 80%` | `5m` | `warning` | Gives operational runway to prune images/logs before disk exhaustion stops Docker. |
 | `ContainerMemoryNearLimit` | Working set `> 85%` of limit | `3m` | `critical` | Leaves 15% headroom before the Linux OOM killer terminates the container. |
 
+### Grafana Dashboard Screenshots
+
+#### Application Overview & Logs (Prometheus + Loki)
+![Application Dashboard](docs/screenshots/application.png)
+
+#### Host Infrastructure (Node Exporter)
+![Host Dashboard](docs/screenshots/host.png)
+
+#### Containers (cAdvisor)
+![Containers Dashboard](docs/screenshots/containers.png)
+
 ### Walkthrough: *"An error spike appears on the Application dashboard. How do you find the cause using these tools?"*
 
 1. **Scope the spike in Metrics (Application Dashboard):** Confirm whether the spike is 4xx (client/caller regression or bad route) or 5xx (server fault), check whether it correlates with a request-rate surge or latency jump (p95/p99), and note the exact time window.

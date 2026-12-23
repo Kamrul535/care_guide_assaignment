@@ -59,7 +59,7 @@
       },
       "targets": [
         {
-          "expr": "(1 - (node_filesystem_avail_bytes{fstype!~\"tmpfs|overlay|squashfs|nsfs|devtmpfs\"} / node_filesystem_size_bytes{fstype!~\"tmpfs|overlay|squashfs|nsfs|devtmpfs\"})) * 100",
+          "expr": "(1 - (node_filesystem_avail_bytes{fstype!~\"tmpfs|overlay|squashfs|nsfs|devtmpfs\",mountpoint!~\"/run/desktop.*|/parent-distro.*|/usr/lib/.*|/mnt/host/.*\"} / node_filesystem_size_bytes{fstype!~\"tmpfs|overlay|squashfs|nsfs|devtmpfs\",mountpoint!~\"/run/desktop.*|/parent-distro.*|/usr/lib/.*|/mnt/host/.*\"})) * 100",
           "legendFormat": "{{mountpoint}}"
         }
       ]
