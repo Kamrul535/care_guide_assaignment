@@ -136,12 +136,16 @@ services:
       - no-new-privileges:true
     networks:
       - obs-net
+      - grafana-ui
 
 networks:
   obs-net:
     name: devops-obs-net
     driver: bridge
     internal: true
+  grafana-ui:
+    name: devops-grafana-ui
+    driver: bridge
   app-net:
     external: true
     name: devops-app-net
