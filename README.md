@@ -63,7 +63,7 @@ The deployable Python service lives in `service/` and is built by the root `Dock
 | Path | Deliverable |
 | --- | --- |
 | `service/` | Standalone Python 3.12 **FastAPI** microservice (`/`, `/health`, `/metrics`), structured JSON stdout logs, graceful `SIGTERM` shutdown, Ruff, `pytest` + coverage |
-| `Dockerfile`, `.dockerignore` | Multi-stage `python:3.12.9-slim-bookworm` build (non-root UID `10001`), isolated venv, OCI labels, stdlib `urllib` `HEALTHCHECK` |
+| `Dockerfile`, `.dockerignore` | Multi-stage `python:3.12.16-slim-bookworm` build (non-root UID `10001`), isolated venv, OCI labels, stdlib `urllib` `HEALTHCHECK` |
 | `docker-compose.yml` | Local app runtime on `:8080` with healthcheck, restart policy, resource limits, read-only rootfs |
 | `docker-compose.monitoring.yml` | All 6 observability services (Prometheus, Grafana, Loki, Alloy, Node Exporter, cAdvisor), pinned versions, only Grafana exposed |
 | `.github/workflows/ci.yml`, `cd.yml` | PR quality/security gates (`ruff`, `pytest`, `hadolint`, `shellcheck`, `trivy`) and `main` multi-arch OIDC/SSM deploy with auto-rollback, Cosign, and SBOM |
@@ -114,17 +114,17 @@ docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
 
 ### Final Container Image Size Comparison
 
-Expected image sizes measured via `docker images devops-task-service` (multi-stage build with isolated `/opt/venv` on `python:3.12.9-slim-bookworm`):
+Expected image sizes measured via `docker images devops-task-service` (multi-stage build with isolated `/opt/venv` on `python:3.12.16-slim-bookworm`):
 
 | Base Image | Approximate Size | Trade-off |
 | --- | --- | --- |
 | `python:3.12` (full Debian) | ~1.0 GB | Includes compilers & build tools, huge attack surface |
 | `python:3.12.9-alpine3.21` | ~110 MB | Smallest, but musl libc often compiles Rust/C wheels slowly in multi-arch builds |
-| **`python:3.12.9-slim-bookworm` (multi-stage)** | **227 MB disk / 54.7 MB compressed** | **Small runtime, prebuilt manylinux wheels for `amd64`/`arm64`, non-root UID `10001`** |
+| **`python:3.12.16-slim-bookworm` (multi-stage)** | **227 MB disk / 54.7 MB compressed** | **Small runtime, prebuilt manylinux wheels for `amd64`/`arm64`, non-root UID `10001`** |
 
 > Measured locally with `docker build -t devops-task-service:1.0.0 . && docker images devops-task-service:1.0.0` (`ID: 05bc52de6283`, `DISK USAGE: 227MB`, `CONTENT SIZE: 54.7MB`).
 > To pin base image digests immutably in CI:
-> `docker buildx imagetools inspect python:3.12.9-slim-bookworm --format '{{json .Manifest.Digest}}'`
+> `docker buildx imagetools inspect python:3.12.16-slim-bookworm --format '{{json .Manifest.Digest}}'`
 
 ---
 
@@ -323,7 +323,7 @@ devops-task-app-7cbbd5dbbc-wqzpf   1/1     Running       0          7s    10.244
 
 ## 4. Design Decisions
 
-- **Python 3.12 Slim Multi-Stage vs. Alpine vs. Full Debian:** Chose `python:3.12.9-slim-bookworm` with an isolated `/opt/venv` built in Stage 1 (`227 MB` disk usage / `54.7 MB` compressed content size, non-root UID `10001`). Prebuilt manylinux wheels for `pydantic-core` avoid slow Rust compilation under QEMU on `linux/arm64` CI builds, and `HEALTHCHECK` runs stdlib `urllib.request` without needing `curl` or `wget`.
+- **Python 3.12 Slim Multi-Stage vs. Alpine vs. Full Debian:** Chose `python:3.12.16-slim-bookworm` with an isolated `/opt/venv` built in Stage 1 (`227 MB` disk usage / `54.7 MB` compressed content size, non-root UID `10001`). Prebuilt manylinux wheels for `pydantic-core` avoid slow Rust compilation under QEMU on `linux/arm64` CI builds, and `HEALTHCHECK` runs stdlib `urllib.request` without needing `curl` or `wget`.
 - **EC2 vs. ECS vs. EKS:** Single Free Tier-eligible EC2 instance via Terraform keeps cloud cost minimal while Kustomize manifests under `k8s/` cover Kubernetes orchestration. For real multi-service teams without dedicated platform engineers, ECS Fargate reduces operational overhead compared to EKS.
 - **Image Tagging Strategy:** Every push to `main` builds immutable `<semver>-sha-<short>` and `sha-<short>` tags (version read from `service/pyproject.toml`). CD deploys the exact SHA-qualified tag — never `:latest`.
 - **Secrets Management:** Zero secrets are committed or hardcoded. CI/CD uses **GitHub OIDC**, EC2 uses its **IAM Instance Profile**, Grafana enforces `GF_SECURITY_ADMIN_PASSWORD` from `.env`, and Kubernetes includes `secret.example.yaml` documenting External Secrets Operator / SealedSecrets.
