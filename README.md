@@ -219,6 +219,55 @@ chmod +x k8s/rollout-demo.sh
 ./k8s/rollout-demo.sh devops-task-service:1.1.0
 ```
 
+#### Recorded Rollout & Rollback Output (`kind`, `devops-assessment` cluster)
+
+```text
+$ kubectl apply -k k8s/overlays/staging
+namespace/devops-task created
+serviceaccount/devops-task-sa created
+configmap/devops-task-config created
+service/devops-task-service created
+deployment.apps/devops-task-app created
+poddisruptionbudget.policy/devops-task-pdb created
+horizontalpodautoscaler.autoscaling/devops-task-hpa created
+ingress.networking.k8s.io/devops-task-ingress created
+
+$ ./k8s/rollout-demo.sh devops-task-service:1.1.0
+=== Current rollout state ===
+NAME                               READY   STATUS    RESTARTS   AGE    IP           NODE                              NOMINATED NODE   READINESS GATES
+devops-task-app-7cbbd5dbbc-lnmgc   1/1     Running   0          109s   10.244.0.7   devops-assessment-control-plane   <none>           <none>
+devops-task-app-7cbbd5dbbc-w72x2   1/1     Running   0          100s   10.244.0.8   devops-assessment-control-plane   <none>           <none>
+deployment.apps/devops-task-app
+REVISION  CHANGE-CAUSE
+1         <none>
+2         <none>
+
+=== Triggering zero-downtime rolling update to devops-task-service:1.1.0 ===
+deployment.apps/devops-task-app image updated
+Waiting for deployment "devops-task-app" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "devops-task-app" rollout to finish: 1 old replicas are pending termination...
+deployment "devops-task-app" successfully rolled out
+
+=== Updated rollout history ===
+deployment.apps/devops-task-app
+REVISION  CHANGE-CAUSE
+1         <none>
+2         <none>
+3         <none>
+
+=== Rolling back to previous revision ===
+deployment.apps/devops-task-app rolled back
+Waiting for deployment "devops-task-app" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "devops-task-app" rollout to finish: 1 old replicas are pending termination...
+deployment "devops-task-app" successfully rolled out
+
+=== Final pod state ===
+NAME                               READY   STATUS        RESTARTS   AGE   IP            NODE                              NOMINATED NODE   READINESS GATES
+devops-task-app-75d5896754-h7czw   1/1     Terminating   0          26s   10.244.0.9    devops-assessment-control-plane   <none>           <none>
+devops-task-app-7cbbd5dbbc-pzxgn   1/1     Running       0          12s   10.244.0.11   devops-assessment-control-plane   <none>           <none>
+devops-task-app-7cbbd5dbbc-wqzpf   1/1     Running       0          7s    10.244.0.12   devops-assessment-control-plane   <none>           <none>
+```
+
 #### What Changes for Production on Amazon EKS
 | Concern | Local (`kind`/`k3d`) | Production (`Amazon EKS`) |
 | --- | --- | --- |
@@ -331,17 +380,18 @@ chmod +x k8s/rollout-demo.sh
 
 ## 9. Verification Notes & AI Tools Disclosure
 
-### Locally Verified in This Environment
+### Verified Locally
 - Python modules under `service/app/` and `service/tests/` checked with `python3 -m py_compile`
 - `service/tests/test_config.py` passed with `python3 -m unittest`
 - `scripts/system_health.sh` syntax (`bash -n`) and live runs (`--json`, exit codes `0` and `1`)
+- Docker build & Compose stack: `devops-task-service:1.0.0` (`227MB` disk usage / `54.7MB` compressed content size), all 7 containers healthy, Grafana dashboards verified live (`docs/screenshots/`)
+- Terraform static validation: `terraform fmt -check -recursive`, `terraform init -backend=false`, `terraform validate` (`Success! The configuration is valid.`)
+- Kubernetes (`kind` cluster `devops-assessment`): `kubectl apply -k k8s/overlays/staging`, zero-downtime rolling update to `1.1.0`, and `kubectl rollout undo` back to `1.0.0`
 
-### Requires External Runtime (Commands Provided Above)
+### Requires External Runtime / CI
 - `pytest --cov` & `ruff check` (run inside `service/.venv` after `pip install -r requirements-dev.txt`, and in CI)
-- `docker build` / `docker compose up` (no Docker daemon in sandbox)
 - `shellcheck` / `hadolint` / `trivy` (executed automatically in `.github/workflows/ci.yml`)
 - `terraform plan` / `apply` (requires AWS credentials and state bucket)
-- `kubectl apply -k` / `rollout-demo.sh` (requires `kind`/`minikube`/`k3d` cluster)
 
 ### AI Tools
 I used AI tooling to speed up boilerplate drafting for configs, FastAPI scaffolding, manifests, and documentation, then reviewed and adjusted the architecture, IAM scoping, alerting thresholds, and script logic to make sure I understand and can explain every part of the submission.
