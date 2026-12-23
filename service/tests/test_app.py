@@ -88,3 +88,11 @@ def test_unknown_route_returns_404_json() -> None:
     res = client.get("/missing-path")
     assert res.status_code == 404
     assert res.json()["error"] == "Not Found"
+
+
+def test_lifespan_and_request_id_passthrough() -> None:
+    client, _ = _make_client(version="1.0.0", environment="staging")
+    with client:
+        res = client.get("/", headers={"x-request-id": "trace-abc-1234"})
+        assert res.status_code == 200
+        assert res.headers.get("x-request-id") == "trace-abc-1234"
