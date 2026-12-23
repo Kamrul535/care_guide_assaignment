@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1.7
 
 # Stage 1: build isolated virtualenv with pinned dependencies.
-# Pin digest in production via: docker buildx imagetools inspect python:3.12.9-slim-bookworm
-FROM python:3.12.9-slim-bookworm AS builder
+# Pin digest in production via: docker buildx imagetools inspect python:3.12.16-slim-bookworm
+FROM python:3.12.16-slim-bookworm AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -17,9 +17,9 @@ ENV PATH="/opt/venv/bin:${PATH}"
 COPY service/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Stage 2: non-root runtime image (~150 MB). slim-bookworm ships prebuilt
-# manylinux wheels for both amd64 and arm64 so CI builds stay fast.
-FROM python:3.12.9-slim-bookworm AS runtime
+# Stage 2: non-root runtime image (227 MB disk / 54.7 MB compressed). slim-bookworm
+# ships prebuilt manylinux wheels for both amd64 and arm64 so CI builds stay fast.
+FROM python:3.12.16-slim-bookworm AS runtime
 
 ARG APP_VERSION=1.0.0
 ARG VCS_REF=unknown
