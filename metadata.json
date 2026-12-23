@@ -1,0 +1,6 @@
+{
+  "name": "DevOps Assessment Workbench",
+  "description": "End-to-end production DevOps reference implementation featuring a containerized Node.js service, CI/CD pipelines, Terraform AWS IaC, Kubernetes manifests, Prometheus/Grafana/Loki observability stack, and Linux automation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

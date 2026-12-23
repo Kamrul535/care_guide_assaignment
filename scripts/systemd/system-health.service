@@ -1,0 +1,19 @@
+[Unit]
+Description=Collect host system health metrics
+Documentation=file:///opt/devops-task/README.md
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/system_health.sh --log-file /var/log/devops-task/health_log.txt --cpu 85 --mem 85 --disk 80
+EnvironmentFile=-/etc/default/system-health
+User=healthmon
+Group=healthmon
+LogsDirectory=devops-task
+
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/log/devops-task

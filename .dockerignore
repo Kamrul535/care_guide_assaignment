@@ -1,0 +1,48 @@
+# Version control & CI
+.git
+.github
+.gitignore
+
+# Root workbench / frontend assets (not part of the Python container)
+src
+public
+dist
+index.html
+vite.config.ts
+tsconfig.json
+metadata.json
+server.ts
+package.json
+package-lock.json
+node_modules
+
+# Python dev, cache & test artifacts
+service/.venv
+service/venv
+service/__pycache__
+service/app/__pycache__
+service/tests
+service/requirements-dev.txt
+service/.pytest_cache
+service/.ruff_cache
+service/.coverage
+service/coverage.xml
+*.py[cod]
+
+# Infrastructure, manifests, monitoring & docs
+terraform
+k8s
+observability
+scripts
+*.md
+
+# Secrets & local files
+.env
+.env.*
+!.env.example
+*.log
+health_log.txt*
+*.pem
+*.key
+.DS_Store
+Thumbs.db

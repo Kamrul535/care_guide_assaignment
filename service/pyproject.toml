@@ -1,0 +1,25 @@
+[project]
+name = "devops-task-service"
+version = "1.0.0"
+description = "Production-ready Python FastAPI service with structured JSON logging, Prometheus metrics, health probes, and graceful shutdown."
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v"
+
+[tool.coverage.run]
+source = ["app"]
+omit = ["tests/*"]
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 80

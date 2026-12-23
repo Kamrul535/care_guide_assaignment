@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Bootstrap Amazon Linux 2023 EC2 instance with Docker and launch the service.
+# Logs are shipped directly to CloudWatch Logs via the awslogs Docker driver.
+
+LOG_FILE="/var/log/devops-app-bootstrap.log"
+exec > >(tee -a "${LOG_FILE}") 2>&1
+
+echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] Starting EC2 bootstrap..."
+
+dnf update -y -q
+dnf install -y -q docker awscli jq
+
+systemctl enable --now docker
+
+STATE_DIR="/opt/devops-app"
+mkdir -p "${STATE_DIR}"
+
+AWS_REGION="${aws_region}"
+CONTAINER_IMAGE="${container_image}"
+APP_PORT="${app_port}"
+APP_ENV="${app_env}"
+APP_VERSION="${app_version}"
+LOG_LEVEL="${log_level}"
+LOG_GROUP_NAME="${log_group_name}"
+
+# Authenticate to Amazon ECR using the EC2 IAM instance profile (no static keys)
+if echo "${CONTAINER_IMAGE}" | grep -qE 'amazonaws\.com/'; then
+  ECR_REGISTRY="${CONTAINER_IMAGE%%/*}"
+  aws ecr get-login-password --region "${AWS_REGION}" \
+    | docker login --username AWS --password-stdin "${ECR_REGISTRY}"
+fi
+
+docker pull "${CONTAINER_IMAGE}"
+
+docker rm -f devops-task-app >/dev/null 2>&1 || true
+
+docker run -d \
+  --name devops-task-app \
+  --restart unless-stopped \
+  --read-only \
+  --tmpfs /tmp:size=16m,mode=1777 \
+  --security-opt no-new-privileges:true \
+  --cap-drop ALL \
+  -p "${APP_PORT}:8080" \
+  -e PORT=8080 \
+  -e APP_ENV="${APP_ENV}" \
+  -e APP_VERSION="${APP_VERSION}" \
+  -e LOG_LEVEL="${LOG_LEVEL}" \
+  --log-driver=awslogs \
+  --log-opt awslogs-region="${AWS_REGION}" \
+  --log-opt awslogs-group="${LOG_GROUP_NAME}" \
+  --log-opt awslogs-stream="$(hostname -s)-devops-task-app" \
+  --log-opt awslogs-create-group=false \
+  "${CONTAINER_IMAGE}"
+
+echo "${CONTAINER_IMAGE}" > "${STATE_DIR}/current_image"
+echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] Bootstrap completed. Running ${CONTAINER_IMAGE}"

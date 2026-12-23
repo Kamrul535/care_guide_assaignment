@@ -1,0 +1,6 @@
+# Install with: crontab -e (or copy to /etc/cron.d/system-health)
+# Runs system_health.sh every 5 minutes, rotates logs at 1 MiB, keeps 5 backups.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+*/5 * * * * healthmon /usr/local/bin/system_health.sh --cpu 85 --mem 85 --disk 80 --log-file /var/log/devops-task/health_log.txt --quiet

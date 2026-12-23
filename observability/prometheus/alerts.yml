@@ -1,0 +1,79 @@
+groups:
+  - name: devops-task-alerts
+    rules:
+      # Fast detection for real outages while filtering one-off scrape timeouts.
+      - alert: AppInstanceDown
+        expr: up{job="devops-app"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Application instance {{ $labels.instance }} is down"
+          description: "Prometheus has failed to scrape /metrics on {{ $labels.instance }} for more than 1 minute."
+
+      # Sustained >5% 5xx ratio avoids paging on isolated blips.
+      - alert: AppHighErrorRate
+        expr: |
+          (
+            sum(rate(http_request_errors_total{error_type="server"}[5m]))
+            /
+            clamp_min(sum(rate(http_requests_total[5m])), 0.001)
+          ) > 0.05
+        for: 2m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "High 5xx error rate ({{ $value | humanizePercentage }})"
+          description: "Server error ratio has exceeded 5% over the last 5 minutes for more than 2 minutes."
+
+      # 500ms p95 target; 5m window absorbs brief cold starts and GC pauses.
+      - alert: AppHighLatencyP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket[5m]))
+          ) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "High p95 request latency ({{ $value | humanizeDuration }})"
+          description: "p95 HTTP latency has exceeded 500ms over the past 5 minutes."
+
+      # 80% gives time to prune images/logs before Docker fails on ENOSPC.
+      - alert: HostDiskUsageHigh
+        expr: |
+          (
+            1 - (
+              node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs|devtmpfs"}
+              /
+              node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|nsfs|devtmpfs"}
+            )
+          ) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+          team: infra
+        annotations:
+          summary: "Host disk usage above 80% on {{ $labels.mountpoint }}"
+          description: "Filesystem {{ $labels.mountpoint }} on {{ $labels.instance }} is at {{ $value | printf \"%.1f\" }}% utilization."
+
+      # 15% headroom before the kernel OOM killer terminates the container.
+      - alert: ContainerMemoryNearLimit
+        expr: |
+          (
+            container_memory_working_set_bytes{name!=""}
+            /
+            container_spec_memory_limit_bytes{name!=""}
+          ) * 100 > 85
+          and container_spec_memory_limit_bytes{name!=""} > 0
+        for: 3m
+        labels:
+          severity: critical
+          team: infra
+        annotations:
+          summary: "Container {{ $labels.name }} memory near limit"
+          description: "Container {{ $labels.name }} is consuming {{ $value | printf \"%.1f\" }}% of its configured memory limit."

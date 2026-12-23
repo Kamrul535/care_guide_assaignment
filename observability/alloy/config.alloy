@@ -1,0 +1,81 @@
+// Grafana Alloy configuration: discovers Docker containers, parses structured
+// JSON logs from the application, promotes LOW-CARDINALITY labels only, and
+// ships logs to Loki.
+//
+// Label cardinality policy:
+//   LABELS (bounded, finite sets):
+//     - container, service, env, level, path (FastAPI route template, e.g. /, /health)
+//   NOT LABELS (kept in JSON body / structured metadata to avoid index explosion):
+//     - requestId (unique UUID per request!)
+//     - durationMs (continuous float)
+//     - timestamp (unique per event)
+//     - message / error (arbitrary free-form text)
+
+discovery.docker "containers" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "10s"
+}
+
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_example_service"]
+    target_label  = "service"
+  }
+}
+
+loki.source.docker "default" {
+  host             = "unix:///var/run/docker.sock"
+  targets          = discovery.relabel.containers.output
+  forward_to       = [loki.process.parse_json.receiver]
+  relabel_rules    = discovery.relabel.containers.rules
+  refresh_interval = "10s"
+}
+
+loki.process "parse_json" {
+  // Attempt to parse JSON log lines (non-JSON container logs pass through safely)
+  stage.json {
+    expressions = {
+      level      = "level",
+      path       = "path",
+      env        = "env",
+      statusCode = "statusCode",
+      requestId  = "requestId",
+      durationMs = "durationMs",
+    }
+  }
+
+  // Promote strictly low-cardinality fields as Loki index labels
+  stage.labels {
+    values = {
+      level = "",
+      path  = "",
+      env   = "",
+    }
+  }
+
+  // Keep high-cardinality correlation fields as structured metadata (Loki 3.x)
+  // Queryable in LogQL without inflating label index cardinality!
+  stage.structured_metadata {
+    values = {
+      request_id  = "requestId",
+      status_code = "statusCode",
+      duration_ms = "durationMs",
+    }
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

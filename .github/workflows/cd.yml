@@ -1,0 +1,274 @@
+name: CD
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: cd-production
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PATH: ${{ github.repository }}
+
+jobs:
+  build-and-push:
+    name: Build Multi-Arch & Push
+    runs-on: ubuntu-latest
+    outputs:
+      image_ref: ${{ steps.vars.outputs.image_ref }}
+      deploy_tag: ${{ steps.vars.outputs.deploy_tag }}
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compute semantic version and SHA tags
+        id: vars
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          SHA: ${{ github.sha }}
+        run: |
+          SHORT_SHA="${SHA:0:7}"
+          PKG_VERSION="$(python3 -c "import tomllib; print(tomllib.load(open('service/pyproject.toml','rb'))['project']['version'])")"
+          if [ "$REF_TYPE" = "tag" ]; then
+            SEMVER="${REF_NAME#v}"
+          else
+            SEMVER="${PKG_VERSION}"
+          fi
+          DEPLOY_TAG="${SEMVER}-sha-${SHORT_SHA}"
+          LOWER_IMAGE="$(echo "${REGISTRY}/${IMAGE_PATH}" | tr '[:upper:]' '[:lower:]')"
+          {
+            echo "short_sha=${SHORT_SHA}"
+            echo "semver=${SEMVER}"
+            echo "deploy_tag=${DEPLOY_TAG}"
+            echo "image_name=${LOWER_IMAGE}"
+            echo "image_ref=${LOWER_IMAGE}:${DEPLOY_TAG}"
+            echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU for multi-architecture builds
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate image metadata tags and OCI labels
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.vars.outputs.image_name }}
+          tags: |
+            type=raw,value={{is_default_branch}}-${{ steps.vars.outputs.short_sha }},enable=false
+            type=raw,value=${{ steps.vars.outputs.deploy_tag }}
+            type=raw,value=sha-${{ steps.vars.outputs.short_sha }}
+            type=semver,pattern={{version}},value=v${{ steps.vars.outputs.semver }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ steps.vars.outputs.semver }}
+
+      - name: Build and push multi-arch image (amd64 + arm64)
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            APP_VERSION=${{ steps.vars.outputs.semver }}
+            VCS_REF=${{ github.sha }}
+            BUILD_DATE=${{ steps.vars.outputs.build_date }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: true
+          sbom: true
+
+      # Sign image digest keyless via Cosign (Sigstore OIDC)
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v3.7.0
+
+      - name: Sign container image with Cosign (keyless OIDC)
+        env:
+          IMAGE_DIGEST_REF: ${{ steps.vars.outputs.image_name }}@${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "$IMAGE_DIGEST_REF"
+
+      # Generate SPDX SBOM artifact via Syft
+      - name: Generate SBOM artifact
+        uses: anchore/sbom-action@v0.17.8
+        with:
+          image: ${{ steps.vars.outputs.image_name }}@${{ steps.build.outputs.digest }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: container-sbom-${{ steps.vars.outputs.short_sha }}
+          path: sbom.spdx.json
+          retention-days: 30
+
+  deploy-ec2:
+    name: Deploy to EC2 via SSM (with Auto-Rollback)
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    if: vars.EC2_INSTANCE_ID != '' && vars.AWS_DEPLOY_ROLE_ARN != ''
+    environment: production
+    steps:
+      - name: Configure AWS credentials via GitHub OIDC (no static keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Optional mirror to Amazon ECR
+        id: target
+        env:
+          ECR_REPO_URI: ${{ vars.ECR_REPOSITORY_URI }}
+          SOURCE_IMAGE: ${{ needs.build-and-push.outputs.image_ref }}
+          DEPLOY_TAG: ${{ needs.build-and-push.outputs.deploy_tag }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          if [ -n "$ECR_REPO_URI" ]; then
+            aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "${ECR_REPO_URI%%/*}"
+            TARGET_IMAGE="${ECR_REPO_URI}:${DEPLOY_TAG}"
+            docker pull "$SOURCE_IMAGE"
+            docker tag "$SOURCE_IMAGE" "$TARGET_IMAGE"
+            docker push "$TARGET_IMAGE"
+          else
+            TARGET_IMAGE="$SOURCE_IMAGE"
+          fi
+          echo "target_image=${TARGET_IMAGE}" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy container, smoke test /health, and auto-rollback on failure
+        env:
+          INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          NEW_IMAGE: ${{ steps.target.outputs.target_image }}
+          NEW_VERSION: ${{ needs.build-and-push.outputs.deploy_tag }}
+          LOG_GROUP: ${{ vars.CLOUDWATCH_LOG_GROUP }}
+        run: |
+          set -euo pipefail
+
+          SCRIPT=$(cat <<EOF
+          set -euo pipefail
+          STATE_DIR="/opt/devops-app"
+          mkdir -p "\${STATE_DIR}"
+          APP_PORT="8080"
+          CONTAINER_NAME="devops-task-app"
+          NEW_IMAGE="${NEW_IMAGE}"
+          LOG_GROUP="${LOG_GROUP:-/devops-task/production}"
+
+          PREV_IMAGE=""
+          if [ -f "\${STATE_DIR}/current_image" ]; then
+            PREV_IMAGE="\$(cat "\${STATE_DIR}/current_image")"
+          fi
+
+          # Authenticate to ECR if pulling from an AWS ECR URI
+          if echo "\${NEW_IMAGE}" | grep -qE 'amazonaws\.com/'; then
+            ECR_REGISTRY="\${NEW_IMAGE%%/*}"
+            aws ecr get-login-password --region "${AWS_REGION}" | docker login --username AWS --password-stdin "\${ECR_REGISTRY}"
+          fi
+
+          run_container() {
+            local img="\$1"
+            docker rm -f "\${CONTAINER_NAME}" >/dev/null 2>&1 || true
+            docker run -d \\
+              --name "\${CONTAINER_NAME}" \\
+              --restart unless-stopped \\
+              --read-only \\
+              --tmpfs /tmp:size=16m \\
+              --security-opt no-new-privileges:true \\
+              --cap-drop ALL \\
+              -p "\${APP_PORT}:8080" \\
+              -e PORT=8080 \\
+              -e APP_ENV=production \\
+              -e LOG_LEVEL=info \\
+              --log-driver=awslogs \\
+              --log-opt awslogs-region="${AWS_REGION}" \\
+              --log-opt awslogs-group="\${LOG_GROUP}" \\
+              --log-opt awslogs-create-group=false \\
+              "\${img}"
+          }
+
+          smoke_test() {
+            for attempt in \$(seq 1 12); do
+              if curl -fsS --max-time 3 "http://127.0.0.1:\${APP_PORT}/health" | grep -q '"status":"ok"'; then
+                echo "Smoke test passed on attempt \${attempt}"
+                return 0
+              fi
+              sleep 3
+            done
+            return 1
+          }
+
+          echo "Pulling \${NEW_IMAGE}..."
+          docker pull "\${NEW_IMAGE}"
+          run_container "\${NEW_IMAGE}"
+
+          if smoke_test; then
+            echo "\${PREV_IMAGE}" > "\${STATE_DIR}/previous_image"
+            echo "\${NEW_IMAGE}" > "\${STATE_DIR}/current_image"
+            echo "Deployment succeeded: \${NEW_IMAGE}"
+            exit 0
+          fi
+
+          echo "ERROR: Smoke test failed for \${NEW_IMAGE}."
+          if [ -n "\${PREV_IMAGE}" ]; then
+            echo "Rolling back to previous image: \${PREV_IMAGE}"
+            run_container "\${PREV_IMAGE}"
+            if smoke_test; then
+              echo "Rollback succeeded; restored \${PREV_IMAGE}"
+            else
+              echo "CRITICAL: Rollback smoke test also failed!"
+            fi
+          fi
+          exit 1
+          EOF
+          )
+
+          PARAMS_JSON=$(jq -n --arg cmd "$SCRIPT" '{"commands": [$cmd]}')
+          CMD_ID=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --comment "Deploy ${NEW_VERSION}" \
+            --parameters "$PARAMS_JSON" \
+            --query "Command.CommandId" \
+            --output text)
+
+          echo "SSM Command ID: ${CMD_ID}"
+          aws ssm wait command-executed --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" || true
+
+          STATUS=$(aws ssm get-command-invocation \
+            --command-id "$CMD_ID" \
+            --instance-id "$INSTANCE_ID" \
+            --query "Status" \
+            --output text)
+
+          aws ssm get-command-invocation \
+            --command-id "$CMD_ID" \
+            --instance-id "$INSTANCE_ID" \
+            --query "[StandardOutputContent,StandardErrorContent]" \
+            --output text
+
+          if [ "$STATUS" != "Success" ]; then
+            echo "Deployment failed with SSM status: ${STATUS}"
+            exit 1
+          fi

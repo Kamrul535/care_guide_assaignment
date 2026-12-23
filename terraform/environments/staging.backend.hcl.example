@@ -1,0 +1,5 @@
+bucket         = "REPLACE-WITH-YOUR-TF-STATE-BUCKET"
+key            = "devops-task/staging/terraform.tfstate"
+region         = "us-east-1"
+dynamodb_table = "devops-task-tf-locks"
+encrypt        = true
